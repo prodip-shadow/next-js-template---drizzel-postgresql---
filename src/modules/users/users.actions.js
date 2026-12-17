@@ -40,8 +40,8 @@ export async function updateProfileAction(input) {
 
 export async function changePasswordAction(input) {
   try {
-    const { user } = await requireAuth();
-    const data = await changePasswordService(user.id, input);
+    const { user, session } = await requireAuth();
+    const data = await changePasswordService(user.id, input, session.id);
     return successResponse(data);
   } catch (error) {
     return errorResponse(error);

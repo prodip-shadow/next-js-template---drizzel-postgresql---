@@ -1,11 +1,11 @@
 ---
 name: frontend-design
-description: Frontend UI and component implementation skill for scout-website. Use whenever building or editing pages, layouts, forms, or UI components in src/app/ or src/components/. Enforces backend-first inspection, shadcn/ui usage, reusable components, simple design, minimal required fields, and asking the user when in doubt or blocked.
+description: Frontend UI and component implementation skill for template. Use whenever building or editing pages, layouts, forms, or UI components in src/app/ or src/components/. Enforces backend-first inspection, shadcn/ui usage, reusable components, simple design, minimal required fields, and asking the user when in doubt or blocked.
 ---
 
 # Frontend Design & Implementation Skill
 
-Follow these rules whenever designing or implementing frontend pages, layouts, or components in `scout-website`.
+Follow these rules whenever designing or implementing frontend pages, layouts, or components in `template`.
 
 ## 1. Inspect Backend Functionality First
 

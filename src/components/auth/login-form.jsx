@@ -23,20 +23,32 @@ function LoginFormContent({ onReset }) {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState("");
   const [requiresTwoFactor, setRequiresTwoFactor] = useState(false);
+  const [useRecoveryCode, setUseRecoveryCode] = useState(false);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [totpCode, setTotpCode] = useState("");
+  const [recoveryCode, setRecoveryCode] = useState("");
 
   function handleSubmit(e) {
     e.preventDefault();
     setError("");
 
     startTransition(async () => {
+      const twoFactorPayload = requiresTwoFactor
+        ? useRecoveryCode
+          ? recoveryCode
+            ? { recoveryCode }
+            : {}
+          : totpCode
+            ? { totpCode }
+            : {}
+        : {};
+
       const res = await loginAction({
         email,
         password,
-        ...(requiresTwoFactor && totpCode ? { totpCode } : {}),
+        ...twoFactorPayload,
       });
 
       if (!res.success) {
@@ -81,7 +93,15 @@ function LoginFormContent({ onReset }) {
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="login-password">Password</Label>
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor="login-password">Password</Label>
+          <Link
+            href="/forgot-password"
+            className="text-xs text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground"
+          >
+            Forgot password?
+          </Link>
+        </div>
         <PasswordInput
           id="login-password"
           name="password"
@@ -96,23 +116,56 @@ function LoginFormContent({ onReset }) {
 
       {requiresTwoFactor ? (
         <div className="space-y-2">
-          <Label htmlFor="login-totp">Authentication code</Label>
-          <InputOTP
-            id="login-totp"
-            maxLength={6}
-            value={totpCode}
-            onChange={(value) => setTotpCode(value)}
-            disabled={isPending}
-          >
-            <InputOTPGroup>
-              <InputOTPSlot index={0} />
-              <InputOTPSlot index={1} />
-              <InputOTPSlot index={2} />
-              <InputOTPSlot index={3} />
-              <InputOTPSlot index={4} />
-              <InputOTPSlot index={5} />
-            </InputOTPGroup>
-          </InputOTP>
+          <div className="flex items-center justify-between gap-2">
+            <Label htmlFor={useRecoveryCode ? "login-recovery" : "login-totp"}>
+              {useRecoveryCode ? "Recovery code" : "Authentication code"}
+            </Label>
+            <Button
+              type="button"
+              variant="link"
+              size="xs"
+              className="h-auto px-0 text-xs text-muted-foreground hover:text-foreground"
+              disabled={isPending}
+              onClick={() => {
+                setError("");
+                setTotpCode("");
+                setRecoveryCode("");
+                setUseRecoveryCode((prev) => !prev);
+              }}
+            >
+              {useRecoveryCode ? "Use authenticator code" : "Use recovery code"}
+            </Button>
+          </div>
+          {useRecoveryCode ? (
+            <Input
+              id="login-recovery"
+              name="recoveryCode"
+              type="text"
+              autoComplete="one-time-code"
+              placeholder="XXXX-XXXX"
+              value={recoveryCode}
+              onChange={(e) => setRecoveryCode(e.target.value)}
+              disabled={isPending}
+              required
+            />
+          ) : (
+            <InputOTP
+              id="login-totp"
+              maxLength={6}
+              value={totpCode}
+              onChange={(value) => setTotpCode(value)}
+              disabled={isPending}
+            >
+              <InputOTPGroup>
+                <InputOTPSlot index={0} />
+                <InputOTPSlot index={1} />
+                <InputOTPSlot index={2} />
+                <InputOTPSlot index={3} />
+                <InputOTPSlot index={4} />
+                <InputOTPSlot index={5} />
+              </InputOTPGroup>
+            </InputOTP>
+          )}
         </div>
       ) : null}
 

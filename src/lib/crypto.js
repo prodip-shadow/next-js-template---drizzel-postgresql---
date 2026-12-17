@@ -2,6 +2,60 @@ import crypto from "node:crypto";
 import { AUTH_CONFIG } from "./config";
 
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+const ENCRYPTED_PREFIX = "enc:v1:";
+
+function getEncryptionKeyBuffer() {
+  const rawKey = process.env.APP_ENCRYPTION_KEY?.trim();
+  if (!rawKey) return null;
+  return crypto.createHash("sha256").update(rawKey).digest();
+}
+
+export function encryptSecret(plaintext) {
+  if (!plaintext) return plaintext;
+  const key = getEncryptionKeyBuffer();
+  if (!key) return plaintext;
+
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+  const encrypted = Buffer.concat([
+    cipher.update(String(plaintext), "utf8"),
+    cipher.final(),
+  ]);
+  const authTag = cipher.getAuthTag();
+
+  return `${ENCRYPTED_PREFIX}${iv.toString("hex")}:${authTag.toString("hex")}:${encrypted.toString("hex")}`;
+}
+
+export function decryptSecret(storedValue) {
+  if (!storedValue) return storedValue;
+  if (!String(storedValue).startsWith(ENCRYPTED_PREFIX)) {
+    return storedValue;
+  }
+
+  const key = getEncryptionKeyBuffer();
+  if (!key) {
+    throw new Error("APP_ENCRYPTION_KEY is required to decrypt stored secrets.");
+  }
+
+  const payload = String(storedValue).slice(ENCRYPTED_PREFIX.length);
+  const [ivHex, authTagHex, ciphertextHex] = payload.split(":");
+  if (!ivHex || !authTagHex || !ciphertextHex) {
+    throw new Error("Invalid encrypted secret format.");
+  }
+
+  const decipher = crypto.createDecipheriv(
+    "aes-256-gcm",
+    key,
+    Buffer.from(ivHex, "hex")
+  );
+  decipher.setAuthTag(Buffer.from(authTagHex, "hex"));
+
+  const decrypted = Buffer.concat([
+    decipher.update(Buffer.from(ciphertextHex, "hex")),
+    decipher.final(),
+  ]);
+  return decrypted.toString("utf8");
+}
 
 export function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString("hex");

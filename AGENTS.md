@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Architectural and development guide for **scout-website**. Follow this structure and workflow consistently across all features and edits.
+Architectural and development guide for **Template**. Follow this structure and workflow consistently across all features and edits.
 
 ---
 
@@ -20,7 +20,7 @@ Do not introduce TypeScript (`.ts`, `.tsx`, `interface`, or `type` declarations)
 ## 2. Project Directory Structure
 
 ```text
-scout-website/
+Template/
 ├── components.json              # shadcn/ui configuration (base-mira, rtl: true, tsx: false)
 ├── drizzle/
 │   └── migrations/              # Drizzle Kit generated SQL migrations

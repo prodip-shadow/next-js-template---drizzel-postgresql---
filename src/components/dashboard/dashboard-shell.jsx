@@ -81,7 +81,7 @@ export function DashboardShell({
                   <SidebarMenuButton
                     size="lg"
                     tooltip={APP_CONFIG.name}
-                    render={<Link href="/" />}
+                    render={<Link href="/" prefetch={true} />}
                   >
                     <div className="flex aspect-square size-8 items-center justify-center rounded-lg border border-sidebar-border bg-card">
                       <BrandLogo size={20} alt={APP_CONFIG.name} priority />
@@ -105,7 +105,7 @@ export function DashboardShell({
                         <SidebarMenuButton
                           isActive={pathname === item.href}
                           tooltip={item.label}
-                          render={<Link href={item.href} />}
+                          render={<Link href={item.href} prefetch={true} />}
                           className="text-sm [&_svg]:size-[18px]"
                         >
                           <Icon />

@@ -23,6 +23,7 @@ export function SettingsNav() {
             <Link
               key={item.href}
               href={item.href}
+              prefetch={true}
               className={cn(
                 buttonVariants({
                   variant: active ? "secondary" : "ghost",

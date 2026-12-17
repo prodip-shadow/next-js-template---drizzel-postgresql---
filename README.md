@@ -22,11 +22,13 @@ A clean, production-ready **Next.js 16 (App Router)** full-stack starter templat
 
 - [Screenshots](#-screenshots)
 - [Tech Stack](#-tech-stack)
+- [Architecture & Coding Rules](#-architecture--coding-rules)
 - [Getting Started](#-getting-started)
 - [Environment Variables](#-environment-variables)
 - [Project Structure](#-project-structure)
 - [Built-in Functionalities & How to Use Them](#-built-in-functionalities--how-to-use-them)
 - [How to Start Coding (Developer Guide)](#-how-to-start-coding-developer-guide)
+- [Database Seeders](#database-seeders)
 - [Available Scripts](#-available-scripts)
 - [Deployment](#-deployment)
 
@@ -60,9 +62,27 @@ Profile management, avatar upload, password confirmation gate, 2FA setup, appear
 | **UI & Styling** | React 19, Tailwind CSS v4, shadcn/ui (`base-mira` / `@base-ui/react`), `lucide-react` |
 | **Database** | Neon PostgreSQL + Drizzle ORM |
 | **Validation** | Zod |
-| **Email** | Resend HTTP API (safe console fallback when API key is omitted) |
+| **Email** | Resend HTTP API or SMTP / Nodemailer (safe console fallback when omitted) |
 | **Media Storage** | Cloudinary (automatic local `public/uploads/` fallback when keys are omitted) |
 | **Package Manager** | Bun (compatible with npm/pnpm/yarn) |
+
+---
+
+## Architecture & Coding Rules
+
+Follow these project rules consistently across all features (full details in [`AGENTS.md`](AGENTS.md)):
+
+- **Language:** JavaScript (ES6+) and JSX only (`.js` for logic/modules/schemas, `.jsx` for React components). Do **not** introduce TypeScript (`.ts`, `.tsx`, `interface`, or `type`).
+- **Imports & Naming:** Always use the `@/` alias for `src/` imports. Use `camelCase` for variables/functions, `PascalCase` for React components, `kebab-case` for component files (e.g. `login-form.jsx`), and `<feature>.<layer>.js` for modules.
+- **Routing (`src/app/`):** `src/app/(common)/page.jsx` serves `/` — do not create `src/app/page.jsx`. Preserve `(auth)`, `(common)`, and `(dashboard)` route groups. Never place business logic or direct Drizzle queries in `app/` files, and avoid API routes unless an external webhook/HTTP consumer requires one.
+- **UI & RTL (`src/components/`):** Use **Server Components by default** (`"use client"` only for interactivity/hooks). Build with `shadcn/ui` (`base-mira` / `@base-ui/react`) and `lucide-react`. Respect `rtl: true` in `components.json` by preferring Tailwind logical properties (`ms-`, `me-`, `ps-`, `pe-`, `start-`, `end-`). Never import DB modules, repositories, or `server-only` code into Client Components.
+- **4-Layer Backend (`src/modules/<feature>/`):**
+  1. `*.validation.js` — Pure Zod schemas only.
+  2. `*.repository.js` — Pure Drizzle ORM queries via `@/db/drizzle` (zero auth or business rules).
+  3. `*.service.js` — Core business logic, Zod parsing, ownership/authorization checks, and coordination.
+  4. `*.actions.js` — Starts with `"use server";`, resolves server-side session identity (`requireAuth()` / `requireConfirmedPassword()`), calls Services, and returns `{ success, data }` or `{ success, message }`.
+- **Database & External Services:** Use only the centralized client in `src/db/drizzle.js` (never edit already-applied migrations in `drizzle/migrations/`). Keep third-party SDKs in `src/services/<provider>/` with `import "server-only";`.
+- **Security:** Never trust client-provided user IDs, roles, or ownership flags—always resolve identity on the server. Validate all external inputs with Zod, and never expose raw SQL errors, stack traces, or secrets to clients.
 
 ---
 
@@ -104,7 +124,7 @@ Open `.env` and fill in your **Neon PostgreSQL** connection strings (`DATABASE_U
 # Push Drizzle schema to PostgreSQL
 bun run db:push
 
-# (Optional) Seed a demo user: test1@gmail.com / password
+# (Optional) Seed a demo user: test@gmail.com / password
 bun run db:seed
 ```
 
@@ -126,10 +146,16 @@ All supported variables are listed in [`.env.example`](.env.example).
 | :--- | :---: | :--- |
 | `NEXT_PUBLIC_APP_NAME` | No | App name displayed in Navbar, Sidebar, and Authenticator apps (2FA issuer). |
 | `NEXT_PUBLIC_APP_URL` | Yes | Base URL of your app (e.g. `http://localhost:3000`). |
+| `APP_ENCRYPTION_KEY` | Recommended | Secret key used to encrypt 2FA TOTP secrets at rest with AES-256-GCM (`openssl rand -hex 32`). |
 | `DATABASE_URL` | Yes | Direct Neon PostgreSQL connection string (used by Drizzle Kit). |
 | `DATABASE_URL_POOLED` | Yes | Pooled Neon PostgreSQL connection string (used by Drizzle ORM at runtime). |
-| `RESEND_API_KEY` | No | Resend API key for sending emails. If omitted, emails are skipped safely. |
+| `RESEND_API_KEY` | No | Resend API key for sending emails (takes priority over SMTP if set). |
 | `EMAIL_FROM` | No | Sender address (e.g. `Template <noreply@yourdomain.com>`). |
+| `SMTP_HOST` | No | SMTP host (Option 2 fallback if `RESEND_API_KEY` is omitted, e.g. `smtp.gmail.com`). |
+| `SMTP_PORT` | No | SMTP port (e.g. `465` or `587`). |
+| `SMTP_SECURE` | No | `"true"` for TLS (`465`), `"false"` for STARTTLS (`587`). |
+| `SMTP_USER` | No | SMTP username / email address. |
+| `SMTP_PASS` | No | SMTP password or app password. |
 | `CLOUDINARY_CLOUD_NAME` | No | Cloudinary cloud name. If omitted, uploads save locally to `public/uploads/`. |
 | `CLOUDINARY_API_KEY` | No | Cloudinary API key. |
 | `CLOUDINARY_API_SECRET` | No | Cloudinary API secret. |
@@ -148,22 +174,26 @@ All supported variables are listed in [`.env.example`](.env.example).
 ├── .env.example                 # Environment variable template
 └── src/
     ├── app/                     # Next.js App Router (routes, layouts, loading boundaries)
-    │   ├── (auth)/              # /login, /sign-up + auth layout & loading
-    │   ├── (common)/            # Public landing page (/) + common layout & loading
+    │   ├── (auth)/              # /login, /sign-up + auth layout
+    │   ├── (common)/            # Public landing page (/) + common layout
     │   ├── (dashboard)/         # Protected /dashboard & /dashboard/settings/*
     │   ├── globals.css          # Tailwind v4 theme tokens & CSS variables
-    │   └── layout.jsx           # Root layout (fonts, ThemeProvider, Toaster)
+    │   ├── layout.jsx           # Root layout (fonts, ThemeProvider, Toaster)
+    │   ├── loading.jsx          # Global route loading boundary (applies to all routes)
+    │   └── loading-config.js    # Exclude specific routes from Suspense loading UI
     ├── components/
     │   ├── ui/                  # shadcn/ui primitives (Button, Card, Dialog, Sidebar, etc.)
-    │   ├── shared/              # Navbar, Footer, BrandLogo, ThemeToggle, ThemeProvider
+    │   ├── shared/              # Navbar, Footer, BrandLogo, ThemeToggle, RouteLoading, SuspenseBoundary
     │   ├── auth/                # AuthShell, LoginForm, SignUpForm, PasswordInput
     │   ├── dashboard/           # DashboardShell, DashboardUserMenu
     │   └── settings/            # SettingsNav, Profile/Security/Appearance forms
     ├── db/
     │   ├── drizzle.js           # Centralized Neon + Drizzle client
-    │   ├── seed.js              # Database seeder
+    │   ├── factories.js         # Reusable DB factories (users, notifications)
+    │   ├── seed.js              # Seeder CLI entry point (`bun run db:seed`)
     │   ├── test.js              # Database connection test
-    │   └── schema/              # Drizzle table schemas (users, notifications, index)
+    │   ├── schema/              # Drizzle table schemas (users, notifications, index)
+    │   └── seeders/             # Modular seeders (`index.js`, `demo-user.seeder.js`)
     ├── hooks/
     │   └── use-mobile.js        # Responsive mobile breakpoint hook (< 768px)
     ├── lib/
@@ -172,6 +202,7 @@ All supported variables are listed in [`.env.example`](.env.example).
     │   ├── crypto.js            # Password hashing, TOTP 2FA, and recovery code helpers
     │   ├── errors.js            # Safe error classes & client-facing error mapper
     │   ├── logger.js            # Structured logger with automatic secret redaction
+    │   ├── rate-limit.js        # DB-backed rate limiter for auth & sensitive actions
     │   ├── response.js          # Standardized { success, data, message } helpers
     │   └── utils.js             # cn() class-merging utility
     ├── modules/                 # 4-layer feature modules
@@ -179,8 +210,10 @@ All supported variables are listed in [`.env.example`](.env.example).
     │   ├── notifications/
     │   └── users/
     └── services/                # Third-party integrations
-        ├── email/               # Resend email helper
+        ├── email/               # Resend & SMTP (Nodemailer) email helper
         └── storage/             # Cloudinary & local file storage helper
+└── tests/
+    └── backend.test.js          # Unit tests for crypto, 2FA, validation, errors & storage
 ```
 
 
@@ -276,7 +309,7 @@ const isValid = verifyTotpCode(secret, "123456");
 
 <br />
 
-- **What it does:** Sends transactional emails via **Resend**. If `RESEND_API_KEY` is omitted, emails are safely skipped without crashing.
+- **What it does:** Sends transactional emails via **Resend** (or **SMTP / Nodemailer** as a secondary option). If neither is configured, emails are safely skipped and logged in development without crashing.
 - **Files:** `src/services/email/email.js`, `src/lib/config.js`.
 
 **Example — Enable email verification in `src/lib/config.js`:**
@@ -319,13 +352,13 @@ await sendEmail({
 
 ```js
 // src/modules/posts/posts.service.js
-import { deleteStoredFile, uploadImageFile } from "@/services/storage/storage";
+import { deleteStoredFile, storeImageFile } from "@/services/storage/storage";
 
 // Upload an image File from FormData
-const uploaded = await uploadImageFile(file, "posts");
-// Returns: { url: "...", publicId: "..." }
+const uploaded = await storeImageFile(file, "posts");
+// Returns: { url: "...", publicId: "...", provider: "cloudinary" | "local" }
 
-// Delete an existing uploaded image by URL or publicId
+// Delete an existing uploaded image by URL, publicId, or { url, publicId, provider }
 await deleteStoredFile(existingPost.imageUrl);
 ```
 
@@ -385,6 +418,55 @@ await createNotification({
   message: "Your account is ready to use.",
 });
 ```
+
+</details>
+
+<br />
+
+<details>
+<summary><strong>7. Global Suspense Loading & Route Controls</strong></summary>
+
+<br />
+
+- **What it does:** Automatically provides Suspense loading UI for every route (including any new folder created anywhere inside `src/app/`) without manually wrapping each page. Includes one global on/off switch and a central route exclusion list, plus fast route switching via `experimental.staleTimes` and `prefetch={true}`.
+- **Files:** `src/lib/config.js`, `src/app/loading-config.js`, `src/app/loading.jsx`, `src/app/(dashboard)/dashboard/loading.jsx`, `src/components/shared/route-loading.jsx`, `src/components/shared/suspense-boundary.jsx`.
+
+**A. Turn Suspense Fallbacks On/Off Globally (`src/lib/config.js`):**
+
+```js
+// src/lib/config.js
+export const UI_CONFIG = {
+  enableSuspenseFallback: true, // Set to false to hide all loading skeletons/spinners globally
+};
+```
+
+**B. Disable Loading UI on Specific Routes (`src/app/loading-config.js`):**
+
+```js
+// src/app/loading-config.js
+export const EXCLUDED_LOADING_ROUTES = [
+  "/login",                 // Exact route
+  "/dashboard/settings/*",  // Entire section (wildcard)
+];
+```
+
+**C. Optional — Wrap an Inner Async Section Inside a Page:**
+
+```jsx
+import { SuspenseBoundary } from "@/components/shared/suspense-boundary";
+import { Skeleton } from "@/components/ui/skeleton";
+
+<SuspenseBoundary fallback={<Skeleton className="h-32 w-full" />}>
+  <AsyncDataTable />
+</SuspenseBoundary>
+
+// Opt out on one specific boundary:
+<SuspenseBoundary showFallback={false}>
+  <AsyncDataTable />
+</SuspenseBoundary>
+```
+
+> **Note (Dev Mode):** In `bun run dev`, the first visit to a route compiles it on demand (and `reactCompiler` runs only in production builds to keep dev fast). For true instant route switching, test with `bun run build && bun run start`. If you see a yellow **Cache Disabled** indicator in DevTools, uncheck **Disable cache** in your browser's Network tab.
 
 </details>
 
@@ -616,6 +698,60 @@ export default function PostsLoading() {
 
 ---
 
+## Database Seeders
+
+All database seeders live inside [`src/db/seeders/`](src/db/seeders/index.js) and are executed sequentially by [`src/db/seed.js`](src/db/seed.js).
+
+### Run Seeders
+
+```bash
+bun run db:seed
+```
+
+By default, this runs `demo-user` ([`src/db/seeders/demo-user.seeder.js`](src/db/seeders/demo-user.seeder.js)), which seeds:
+- **Email:** `test@gmail.com`
+- **Password:** `password`
+
+Each seeder is idempotent—if the record already exists, it safely skips without duplicating data.
+
+### Add Your Own Seeder
+
+1. Create a new file in `src/db/seeders/`, for example `src/db/seeders/posts.seeder.js`:
+
+```js
+import { db, schema } from "../drizzle.js";
+
+export async function seedPosts() {
+  // Check if already seeded so re-running `bun run db:seed` stays safe
+  const existing = await db.select().from(schema.posts).limit(1);
+  if (existing.length > 0) {
+    console.log("[posts] Skipped: posts already exist.");
+    return;
+  }
+
+  await db.insert(schema.posts).values([
+    { title: "Hello World", content: "First seeded post" },
+  ]);
+  console.log("[posts] Seeded sample posts.");
+}
+```
+
+2. Register it in [`src/db/seeders/index.js`](src/db/seeders/index.js) in the order you want it to run:
+
+```js
+import { seedDemoUser } from "./demo-user.seeder.js";
+import { seedPosts } from "./posts.seeder.js";
+
+export const seeders = [
+  { name: "demo-user", run: seedDemoUser },
+  { name: "posts", run: seedPosts },
+];
+```
+
+3. Run `bun run db:seed` to execute all registered seeders.
+
+---
+
 ## Available Scripts
 
 | Command | Description |
@@ -624,23 +760,27 @@ export default function PostsLoading() {
 | `bun run build` | Create an optimized production build |
 | `bun run start` | Start the production server |
 | `bun run lint` | Run ESLint across the codebase |
+| `bun test` | Run backend unit tests (`tests/backend.test.js`) |
 | `bun run db:push` | Push Drizzle schema directly to PostgreSQL |
 | `bun run db:generate` | Generate SQL migration files in `drizzle/migrations/` |
 | `bun run db:migrate` | Run pending SQL migrations |
+| `bun run db:pull` | Introspect existing database schema |
+| `bun run db:check` | Check Drizzle migration consistency |
 | `bun run db:studio` | Open Drizzle Studio to inspect database tables |
-| `bun run db:seed` | Seed a demo user (`test1@gmail.com`) |
+| `bun run db:seed` | Run all seeders in `src/db/seeders/` (includes `test@gmail.com`) |
 | `bun run db:test` | Test the PostgreSQL database connection |
 
 ---
 
 ## Deployment
 
-1. Add your environment variables (`NEXT_PUBLIC_APP_NAME`, `NEXT_PUBLIC_APP_URL`, `DATABASE_URL`, `DATABASE_URL_POOLED`, and optional `RESEND_API_KEY` / `CLOUDINARY_*`) in your hosting provider (e.g., **Vercel**).
-2. Push your schema to your production Neon database:
+1. Add your environment variables (`NEXT_PUBLIC_APP_NAME`, `NEXT_PUBLIC_APP_URL`, `APP_ENCRYPTION_KEY`, `DATABASE_URL`, `DATABASE_URL_POOLED`, and optional `RESEND_API_KEY` / `SMTP_*` / `CLOUDINARY_*`) in your hosting provider (e.g., **Vercel**).
+2. Review [`src/lib/config.js`](src/lib/config.js) (for example, set `AUTH_CONFIG.requireEmailVerification = true` if you want mandatory email verification in production).
+3. Push your schema to your production Neon database:
    ```bash
    bun run db:push
    ```
-3. Build and start:
+4. Build and start:
    ```bash
    bun run build && bun run start
    ```

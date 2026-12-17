@@ -96,7 +96,8 @@ export async function verifyEmailAction(input) {
 
 export async function resendVerificationEmailAction(input) {
   try {
-    const data = await resendVerificationEmailService(input);
+    const meta = await getRequestMetadata();
+    const data = await resendVerificationEmailService(input, meta);
     return successResponse(data);
   } catch (error) {
     return errorResponse(error);
@@ -105,7 +106,8 @@ export async function resendVerificationEmailAction(input) {
 
 export async function forgotPasswordAction(input) {
   try {
-    const data = await forgotPasswordService(input);
+    const meta = await getRequestMetadata();
+    const data = await forgotPasswordService(input, meta);
     return successResponse(data);
   } catch (error) {
     return errorResponse(error);

@@ -1,6 +1,6 @@
-import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
+import { SuspenseBoundary } from "@/components/shared/suspense-boundary";
 import { Spinner } from "@/components/ui/spinner";
 import { AUTH_CONFIG } from "@/lib/config";
 import { getCurrentSession } from "@/lib/auth-guard";
@@ -37,8 +37,8 @@ function DashboardLoadingFallback() {
 
 export default function DashboardLayout({ children }) {
   return (
-    <Suspense fallback={<DashboardLoadingFallback />}>
+    <SuspenseBoundary fallback={<DashboardLoadingFallback />}>
       <AuthenticatedDashboard>{children}</AuthenticatedDashboard>
-    </Suspense>
+    </SuspenseBoundary>
   );
 }

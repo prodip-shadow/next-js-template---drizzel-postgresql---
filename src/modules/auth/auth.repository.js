@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, eq, gt, isNull, ne } from "drizzle-orm";
 import { db, schema } from "@/db/drizzle";
 
 export async function findUserByEmail(email) {
@@ -128,6 +128,22 @@ export async function deleteSessionByTokenHash(tokenHash) {
 
 export async function deleteUserSessions(userId) {
   await db.delete(schema.sessions).where(eq(schema.sessions.userId, userId));
+}
+
+export async function deleteOtherUserSessions(userId, excludeSessionId) {
+  if (!excludeSessionId) {
+    await deleteUserSessions(userId);
+    return;
+  }
+
+  await db
+    .delete(schema.sessions)
+    .where(
+      and(
+        eq(schema.sessions.userId, userId),
+        ne(schema.sessions.id, excludeSessionId)
+      )
+    );
 }
 
 export async function updateSessionLastConfirmed(sessionId, confirmedAt = new Date()) {

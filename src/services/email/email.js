@@ -1,4 +1,5 @@
 import "server-only";
+import nodemailer from "nodemailer";
 import { APP_CONFIG } from "@/lib/config";
 import { logger } from "@/lib/logger";
 
@@ -22,17 +23,46 @@ function wrapEmailLayout(title, bodyHtml) {
   `.trim();
 }
 
-export async function sendEmail({ to, subject, html, text }) {
-  const apiKey = process.env.RESEND_API_KEY;
-  const from = process.env.EMAIL_FROM || `${APP_CONFIG.name} <noreply@example.com>`;
+let cachedSmtpTransporter = null;
+let cachedSmtpSignature = "";
 
-  if (!apiKey) {
-    logger.info("Email skipped (RESEND_API_KEY not configured)", {
-      subject,
-    });
-    return { delivered: false, provider: "console" };
+function getSmtpConfig() {
+  const host = process.env.SMTP_HOST?.trim();
+  const user = process.env.SMTP_USER?.trim();
+  const pass = process.env.SMTP_PASS?.trim();
+
+  if (!host || !user || !pass) {
+    return null;
   }
 
+  const port = Number(process.env.SMTP_PORT) || 587;
+  const secure =
+    process.env.SMTP_SECURE !== undefined
+      ? process.env.SMTP_SECURE === "true"
+      : port === 465;
+
+  return { host, port, secure, user, pass };
+}
+
+function getSmtpTransporter(smtp) {
+  const signature = `${smtp.host}:${smtp.port}:${smtp.secure}:${smtp.user}`;
+  if (!cachedSmtpTransporter || cachedSmtpSignature !== signature) {
+    cachedSmtpTransporter = nodemailer.createTransport({
+      host: smtp.host,
+      port: smtp.port,
+      secure: smtp.secure,
+      auth: {
+        user: smtp.user,
+        pass: smtp.pass,
+      },
+    });
+    cachedSmtpSignature = signature;
+  }
+
+  return cachedSmtpTransporter;
+}
+
+async function sendViaResend({ apiKey, from, to, subject, html, text }) {
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
@@ -50,6 +80,48 @@ export async function sendEmail({ to, subject, html, text }) {
 
   const data = await response.json();
   return { delivered: true, provider: "resend", id: data.id };
+}
+
+async function sendViaSmtp({ smtp, from, to, subject, html, text }) {
+  try {
+    const transporter = getSmtpTransporter(smtp);
+    const info = await transporter.sendMail({
+      from,
+      to,
+      subject,
+      html,
+      text,
+    });
+    return { delivered: true, provider: "smtp", id: info.messageId };
+  } catch (error) {
+    logger.error("SMTP email delivery failed", {
+      subject,
+      message: error?.message || "Unknown SMTP error",
+    });
+    throw new Error("Unable to send email.");
+  }
+}
+
+export async function sendEmail({ to, subject, html, text }) {
+  const resendApiKey = process.env.RESEND_API_KEY?.trim();
+  const smtp = getSmtpConfig();
+  const configuredFrom = process.env.EMAIL_FROM?.trim();
+
+  if (resendApiKey) {
+    const from = configuredFrom || `${APP_CONFIG.name} <noreply@example.com>`;
+    return sendViaResend({ apiKey: resendApiKey, from, to, subject, html, text });
+  }
+
+  if (smtp) {
+    const from = configuredFrom || `${APP_CONFIG.name} <${smtp.user}>`;
+    return sendViaSmtp({ smtp, from, to, subject, html, text });
+  }
+
+  logger.info("Email skipped (no email provider configured)", { subject });
+  if (process.env.NODE_ENV !== "production" && text) {
+    console.info(`\n[Dev Email Preview] ${subject}\n${text}\n`);
+  }
+  return { delivered: false, provider: "console" };
 }
 
 export async function sendVerificationEmail({ to, name, verificationUrl }) {

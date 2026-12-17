@@ -1,6 +1,6 @@
 ---
 name: backend-architecture
-description: Backend architecture and module implementation skill for scout-website. Use whenever designing or editing database schemas, validation, repositories, services, Server Actions, or external integrations. Enforces AGENTS.md 4-layer function-call architecture (non-REST), careful codebase inspection, and structured conflict resolution.
+description: Backend architecture and module implementation skill for template. Use whenever designing or editing database schemas, validation, repositories, services, Server Actions, or external integrations. Enforces AGENTS.md 4-layer function-call architecture (non-REST), careful codebase inspection, and structured conflict resolution.
 ---
 
 # Backend Architecture Skill

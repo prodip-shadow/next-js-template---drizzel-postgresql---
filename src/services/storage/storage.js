@@ -158,11 +158,11 @@ async function uploadToCloudinary(buffer, safeFolder, uniqueId) {
 
 async function uploadToLocal(buffer, safeFolder, uniqueId, ext) {
   const filename = `${uniqueId}.${ext}`;
-  const baseDir = path.resolve(process.cwd(), STORAGE_CONFIG.uploadDir);
-  const targetDir = path.join(baseDir, safeFolder);
+  const baseDir = path.resolve(/*turbopackIgnore: true*/ process.cwd(), STORAGE_CONFIG.uploadDir);
+  const targetDir = path.join(/*turbopackIgnore: true*/ baseDir, safeFolder);
   await fs.mkdir(targetDir, { recursive: true });
 
-  const filePath = path.join(targetDir, filename);
+  const filePath = path.join(/*turbopackIgnore: true*/ targetDir, filename);
   await fs.writeFile(filePath, buffer);
 
   return {
@@ -193,8 +193,8 @@ async function deleteFromLocal(publicIdOrUrl) {
 
   if (!relativePath) return false;
 
-  const baseDir = path.resolve(process.cwd(), STORAGE_CONFIG.uploadDir);
-  const targetPath = path.resolve(baseDir, relativePath);
+  const baseDir = path.resolve(/*turbopackIgnore: true*/ process.cwd(), STORAGE_CONFIG.uploadDir);
+  const targetPath = path.resolve(/*turbopackIgnore: true*/ baseDir, relativePath);
 
   if (!targetPath.startsWith(baseDir + path.sep)) {
     return false;

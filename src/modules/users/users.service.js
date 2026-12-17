@@ -1,11 +1,17 @@
 import { toSafeUser } from "@/lib/auth-guard";
-import { APP_CONFIG, AUTH_CONFIG } from "@/lib/config";
+import { APP_CONFIG, AUTH_CONFIG, RATE_LIMIT_CONFIG } from "@/lib/config";
 import { generateToken, hashPassword, hashToken, verifyPassword } from "@/lib/crypto";
 import { NotFoundError, UnauthorizedError, ValidationError } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 import {
+  assertNotRateLimited,
+  clearRateLimit,
+  recordFailedAttempt,
+} from "@/lib/rate-limit";
+import {
   createEmailVerificationToken,
   deleteEmailVerificationTokensByUserId,
+  deleteOtherUserSessions,
 } from "@/modules/auth/auth.repository";
 import { sendVerificationEmail } from "@/services/email/email";
 import { deleteStoredFile, replaceStoredImage } from "@/services/storage/storage";
@@ -75,16 +81,26 @@ export async function updateProfileService(userId, input) {
   return toSafeUser(updated);
 }
 
-export async function changePasswordService(userId, input) {
+export async function changePasswordService(userId, input, currentSessionId = null) {
   const data = changePasswordSchema.parse(input);
+  const rateKey = `change-password:${userId}`;
+  await assertNotRateLimited(rateKey);
+
   const user = await repository.findUserById(userId);
   if (!user) throw new NotFoundError("User not found.");
 
   if (!verifyPassword(data.currentPassword, user.passwordHash)) {
+    await recordFailedAttempt(rateKey, {
+      maxAttempts: RATE_LIMIT_CONFIG.passwordCheckMaxAttempts,
+      windowMs: RATE_LIMIT_CONFIG.passwordCheckWindowMs,
+      lockoutMs: RATE_LIMIT_CONFIG.passwordCheckLockoutMs,
+    });
     throw new UnauthorizedError("Current password is incorrect.");
   }
 
+  await clearRateLimit(rateKey);
   await repository.updateUserPassword(userId, hashPassword(data.password));
+  await deleteOtherUserSessions(userId, currentSessionId);
   logger.info("User password changed", { userId });
   return { changed: true };
 }

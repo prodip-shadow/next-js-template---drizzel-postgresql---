@@ -1,6 +1,8 @@
-import { APP_CONFIG, AUTH_CONFIG } from "@/lib/config";
+import { APP_CONFIG, AUTH_CONFIG, RATE_LIMIT_CONFIG } from "@/lib/config";
 import {
   buildOtpAuthUrl,
+  decryptSecret,
+  encryptSecret,
   generateRecoveryCodes,
   generateToken,
   generateTwoFactorSecret,
@@ -81,10 +83,33 @@ async function issueAndSendVerificationEmail(user) {
 
 export async function registerService(input, requestMeta = {}) {
   const data = registerSchema.parse(input);
+  const ipRateKey = requestMeta?.ipAddress
+    ? `register:ip:${requestMeta.ipAddress}`
+    : null;
+
+  if (ipRateKey) {
+    await assertNotRateLimited(ipRateKey);
+  }
+
   const existing = await repository.findUserByEmail(data.email);
 
   if (existing) {
+    if (ipRateKey) {
+      await recordFailedAttempt(ipRateKey, {
+        maxAttempts: RATE_LIMIT_CONFIG.registerMaxAttempts,
+        windowMs: RATE_LIMIT_CONFIG.registerWindowMs,
+        lockoutMs: RATE_LIMIT_CONFIG.registerLockoutMs,
+      });
+    }
     throw new ValidationError("An account with this email already exists.");
+  }
+
+  if (ipRateKey) {
+    await recordFailedAttempt(ipRateKey, {
+      maxAttempts: RATE_LIMIT_CONFIG.registerMaxAttempts,
+      windowMs: RATE_LIMIT_CONFIG.registerWindowMs,
+      lockoutMs: RATE_LIMIT_CONFIG.registerLockoutMs,
+    });
   }
 
   const requiresVerification = Boolean(AUTH_CONFIG.requireEmailVerification);
@@ -121,12 +146,25 @@ export async function registerService(input, requestMeta = {}) {
 export async function loginService(input, requestMeta = {}) {
   const data = loginSchema.parse(input);
   const rateKey = `login:${data.email}`;
+  const ipRateKey = requestMeta?.ipAddress
+    ? `login:ip:${requestMeta.ipAddress}`
+    : null;
 
   await assertNotRateLimited(rateKey);
+  if (ipRateKey) {
+    await assertNotRateLimited(ipRateKey);
+  }
 
   const user = await repository.findUserByEmail(data.email);
   if (!user || !verifyPassword(data.password, user.passwordHash)) {
     await recordFailedAttempt(rateKey);
+    if (ipRateKey) {
+      await recordFailedAttempt(ipRateKey, {
+        maxAttempts: RATE_LIMIT_CONFIG.loginIpMaxAttempts,
+        windowMs: RATE_LIMIT_CONFIG.loginWindowMs,
+        lockoutMs: RATE_LIMIT_CONFIG.loginLockoutMs,
+      });
+    }
     throw new UnauthorizedError("Invalid email or password.");
   }
 
@@ -153,7 +191,8 @@ export async function loginService(input, requestMeta = {}) {
 
     let verified = false;
     if (hasTotp) {
-      verified = verifyTotpCode(user.twoFactorSecret, data.totpCode);
+      const decryptedSecret = decryptSecret(user.twoFactorSecret);
+      verified = verifyTotpCode(decryptedSecret, data.totpCode);
     } else if (hasRecovery) {
       const recovery = verifyAndConsumeRecoveryCode(
         data.recoveryCode,
@@ -171,6 +210,13 @@ export async function loginService(input, requestMeta = {}) {
 
     if (!verified) {
       await recordFailedAttempt(rateKey);
+      if (ipRateKey) {
+        await recordFailedAttempt(ipRateKey, {
+          maxAttempts: RATE_LIMIT_CONFIG.loginIpMaxAttempts,
+          windowMs: RATE_LIMIT_CONFIG.loginWindowMs,
+          lockoutMs: RATE_LIMIT_CONFIG.loginLockoutMs,
+        });
+      }
       throw new UnauthorizedError("Invalid two-factor authentication code.");
     }
   }
@@ -213,12 +259,32 @@ export async function verifyEmailService(input) {
   return { verified: true };
 }
 
-export async function resendVerificationEmailService(input) {
+export async function resendVerificationEmailService(input, requestMeta = {}) {
   if (!AUTH_CONFIG.requireEmailVerification) {
     return { sent: false };
   }
 
   const { email } = forgotPasswordSchema.parse(input);
+  const emailRateKey = `resend-verify:${email}`;
+  const ipRateKey = requestMeta?.ipAddress
+    ? `resend-verify:ip:${requestMeta.ipAddress}`
+    : null;
+
+  await assertNotRateLimited(emailRateKey);
+  if (ipRateKey) {
+    await assertNotRateLimited(ipRateKey);
+  }
+
+  const rateLimitOpts = {
+    maxAttempts: RATE_LIMIT_CONFIG.emailActionMaxAttempts,
+    windowMs: RATE_LIMIT_CONFIG.emailActionWindowMs,
+    lockoutMs: RATE_LIMIT_CONFIG.emailActionLockoutMs,
+  };
+  await recordFailedAttempt(emailRateKey, rateLimitOpts);
+  if (ipRateKey) {
+    await recordFailedAttempt(ipRateKey, rateLimitOpts);
+  }
+
   const user = await repository.findUserByEmail(email);
 
   if (user && user.status === "active" && !user.emailVerifiedAt) {
@@ -228,8 +294,28 @@ export async function resendVerificationEmailService(input) {
   return { sent: true };
 }
 
-export async function forgotPasswordService(input) {
+export async function forgotPasswordService(input, requestMeta = {}) {
   const data = forgotPasswordSchema.parse(input);
+  const emailRateKey = `forgot-password:${data.email}`;
+  const ipRateKey = requestMeta?.ipAddress
+    ? `forgot-password:ip:${requestMeta.ipAddress}`
+    : null;
+
+  await assertNotRateLimited(emailRateKey);
+  if (ipRateKey) {
+    await assertNotRateLimited(ipRateKey);
+  }
+
+  const rateLimitOpts = {
+    maxAttempts: RATE_LIMIT_CONFIG.emailActionMaxAttempts,
+    windowMs: RATE_LIMIT_CONFIG.emailActionWindowMs,
+    lockoutMs: RATE_LIMIT_CONFIG.emailActionLockoutMs,
+  };
+  await recordFailedAttempt(emailRateKey, rateLimitOpts);
+  if (ipRateKey) {
+    await recordFailedAttempt(ipRateKey, rateLimitOpts);
+  }
+
   const user = await repository.findUserByEmail(data.email);
 
   if (user && user.status === "active") {
@@ -278,13 +364,22 @@ export async function resetPasswordService(input) {
 
 export async function confirmPasswordService(userId, sessionId, input) {
   const data = confirmPasswordSchema.parse(input);
+  const rateKey = `confirm-password:${userId}`;
+  await assertNotRateLimited(rateKey);
+
   const user = await repository.findUserById(userId);
   if (!user) throw new NotFoundError("User not found.");
 
   if (!verifyPassword(data.password, user.passwordHash)) {
+    await recordFailedAttempt(rateKey, {
+      maxAttempts: RATE_LIMIT_CONFIG.passwordCheckMaxAttempts,
+      windowMs: RATE_LIMIT_CONFIG.passwordCheckWindowMs,
+      lockoutMs: RATE_LIMIT_CONFIG.passwordCheckLockoutMs,
+    });
     throw new UnauthorizedError("Incorrect password.");
   }
 
+  await clearRateLimit(rateKey);
   await repository.updateSessionLastConfirmed(sessionId, new Date());
   return { confirmed: true };
 }
@@ -296,7 +391,7 @@ export async function setupTwoFactorService(userId) {
   const secret = generateTwoFactorSecret();
   await repository.updateUserTwoFactor(userId, {
     twoFactorEnabled: false,
-    twoFactorSecret: secret,
+    twoFactorSecret: encryptSecret(secret),
     twoFactorRecoveryCodes: null,
   });
 
@@ -311,7 +406,8 @@ export async function enableTwoFactorService(userId, input) {
     throw new ValidationError("Two-factor setup has not been initialized.");
   }
 
-  if (!verifyTotpCode(user.twoFactorSecret, data.code)) {
+  const decryptedSecret = decryptSecret(user.twoFactorSecret);
+  if (!verifyTotpCode(decryptedSecret, data.code)) {
     throw new ValidationError("Invalid two-factor authentication code.");
   }
 

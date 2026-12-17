@@ -1,6 +1,6 @@
-import { Suspense } from "react";
 import Link from "next/link";
 import { BrandLogo } from "@/components/shared/brand-logo";
+import { SuspenseBoundary } from "@/components/shared/suspense-boundary";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
 import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -91,9 +91,9 @@ export function Navbar() {
 
         <nav aria-label="Account" className="flex items-center gap-2">
           <ThemeToggle />
-          <Suspense fallback={<NavbarAuthFallback />}>
+          <SuspenseBoundary fallback={<NavbarAuthFallback />}>
             <NavbarAuthActions />
-          </Suspense>
+          </SuspenseBoundary>
         </nav>
       </div>
     </header>

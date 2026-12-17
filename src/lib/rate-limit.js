@@ -4,6 +4,8 @@ import { RATE_LIMIT_CONFIG } from "./config";
 import { AppError } from "./errors";
 
 export async function assertNotRateLimited(key) {
+  if (!RATE_LIMIT_CONFIG.enabled) return;
+
   const [record] = await db
     .select()
     .from(schema.rateLimits)
@@ -31,6 +33,8 @@ export async function recordFailedAttempt(
     lockoutMs = RATE_LIMIT_CONFIG.loginLockoutMs,
   } = {}
 ) {
+  if (!RATE_LIMIT_CONFIG.enabled) return;
+
   const now = new Date();
   const [existing] = await db
     .select()
@@ -74,5 +78,6 @@ export async function recordFailedAttempt(
 }
 
 export async function clearRateLimit(key) {
+  if (!RATE_LIMIT_CONFIG.enabled) return;
   await db.delete(schema.rateLimits).where(eq(schema.rateLimits.key, key));
 }
